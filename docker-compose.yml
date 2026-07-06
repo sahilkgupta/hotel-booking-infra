@@ -1,0 +1,91 @@
+version: '3.8'
+
+# Docker setup for local development
+# Two databases: one for the app, one for hotel bookings specifically
+
+services:
+  # Main application database
+  app-db:
+    image: postgres:15-alpine
+    container_name: hotel-app-db
+    environment:
+      POSTGRES_DB: appdb
+      POSTGRES_USER: appuser
+      POSTGRES_PASSWORD: apppass123
+      POSTGRES_INITDB_ARGS: "--encoding=UTF-8"
+    ports:
+      - "5432:5432"
+    volumes:
+      - app_postgres_data:/var/lib/postgresql/data
+      - ./database/schemas/app:/docker-entrypoint-initdb.d
+    networks:
+      - hotel-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U appuser -d appdb"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Hotel bookings database (for the assessment)
+  hotel-db:
+    image: postgres:15-alpine
+    container_name: hotel-bookings-db
+    environment:
+      POSTGRES_DB: hotel_bookings
+      POSTGRES_USER: hoteladmin
+      POSTGRES_PASSWORD: hotelpass123
+      POSTGRES_INITDB_ARGS: "--encoding=UTF-8"
+    ports:
+      - "5433:5432"
+    volumes:
+      - hotel_postgres_data:/var/lib/postgresql/data
+      - ./database/schemas/hotel:/docker-entrypoint-initdb.d
+    networks:
+      - hotel-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hoteladmin -d hotel_bookings"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Connection pooler for better performance
+  db-pooler:
+    image: pgbouncer/pgbouncer:latest
+    container_name: hotel-db-pooler
+    environment:
+      DATABASES_HOST: app-db
+      DATABASES_PORT: 5432
+      DATABASES_USER: appuser
+      DATABASES_PASSWORD: apppass123
+      DATABASES_DBNAME: appdb
+      POOL_MODE: transaction
+      MAX_CLIENT_CONN: 100
+      DEFAULT_POOL_SIZE: 20
+    ports:
+      - "6432:5432"
+    depends_on:
+      app-db:
+        condition: service_healthy
+    networks:
+      - hotel-network
+
+  # Simple web app placeholder
+  web-app:
+    image: nginx:alpine
+    container_name: hotel-web-app
+    ports:
+      - "8080:80"
+    volumes:
+      - ./local-dev/nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      - app-db
+    networks:
+      - hotel-network
+
+volumes:
+  app_postgres_data:
+  hotel_postgres_data:
+
+networks:
+  hotel-network:
+    driver: bridge
